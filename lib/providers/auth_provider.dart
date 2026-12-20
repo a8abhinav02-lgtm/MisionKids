@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/secure_storage_service.dart';
 import '../services/pin_hash_service.dart';
+import '../services/error_handler.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -366,7 +367,7 @@ class AuthProvider extends ChangeNotifier {
     // 1. Verificar que la familia exista
     final famDoc = await _db.collection('familias').doc(codigoFamilia).get();
     if (!famDoc.exists) {
-      throw Exception("El código de familia no es válido ⛔");
+      throw const AppException("El código de familia no es válido ⛔");
     }
 
     // 2. Crear/Actualizar usuario
