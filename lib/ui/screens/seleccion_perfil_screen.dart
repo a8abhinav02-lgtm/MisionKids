@@ -282,7 +282,7 @@ class SeleccionPerfilScreen extends StatelessWidget {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo, foregroundColor: Colors.white),
             onPressed: () {
-              if (pinController.text == authProv.pinPadre) {
+              if (authProv.verificarPin(pinController.text)) {
                 Navigator.pop(ctx);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen()));
               } else {

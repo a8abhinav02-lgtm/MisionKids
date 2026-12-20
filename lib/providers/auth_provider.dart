@@ -4,6 +4,7 @@ import 'package:hive/hive.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/secure_storage_service.dart';
+import '../services/pin_hash_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -21,7 +22,9 @@ class AuthProvider extends ChangeNotifier {
   bool isLoading = true;
   User? _usuarioActual;
   final SecureStorageService _secureStorage = SecureStorageService();
-  String _cachedPin = '';
+  // Solo se guarda el hash y la sal del PIN, nunca el PIN en texto plano.
+  String _pinHash = '';
+  String _pinSal = '';
 
   bool tieneActualizacion = false;
   String urlDescargaActualizacion = '';
@@ -38,7 +41,15 @@ class AuthProvider extends ChangeNotifier {
       } catch (_) {
         _usuarioActual = null;
       }
-      _cachedPin = await _secureStorage.readPin() ?? '';
+      _pinHash = await _secureStorage.readPinHash() ?? '';
+      _pinSal = await _secureStorage.readPinSalt() ?? '';
+
+      // Migración: si quedó un PIN en texto plano de una versión anterior,
+      // se convierte a hash y se borra el texto plano del dispositivo.
+      final pinAntiguo = await _secureStorage.readLegacyPin();
+      if (pinAntiguo != null && pinAntiguo.isNotEmpty) {
+        await _guardarPinCamposLocal(_generarCamposPin(pinAntiguo));
+      }
 
       // Verificar actualizaciones globales al iniciar
       try {
@@ -67,7 +78,54 @@ class AuthProvider extends ChangeNotifier {
   }
 
   bool get existeAdmin => _cajaConfig?.get('setup_completo', defaultValue: false) ?? false;
-  String get pinPadre => _cachedPin;
+
+  /// Compara el intento del usuario contra el hash guardado.
+  bool verificarPin(String intento) => PinHashService.verificar(intento, _pinSal, _pinHash);
+
+  /// Genera hash y sal para un PIN. No guarda nada.
+  Map<String, String> _generarCamposPin(String pin) {
+    final sal = PinHashService.generarSal();
+    final hash = PinHashService.calcularHash(pin, sal);
+    return {'pin_hash': hash, 'pin_salt': sal};
+  }
+
+  /// Guarda en el dispositivo el hash y la sal, y borra el PIN antiguo en texto plano.
+  Future<void> _guardarPinCamposLocal(Map<String, String> campos) async {
+    final hash = campos['pin_hash']!;
+    final sal = campos['pin_salt']!;
+    await _secureStorage.savePinHash(hash, sal);
+    await _secureStorage.deleteLegacyPin();
+    _pinHash = hash;
+    _pinSal = sal;
+  }
+
+  /// Obtiene el PIN de la familia y lo guarda localmente solo como hash.
+  /// Si el documento aún tiene 'pin_padre' (lo escribió una versión anterior),
+  /// ese valor manda y el hash se actualiza en la nube. Si el usuario no tiene
+  /// permiso para escribir, el error se ignora y solo se guarda el hash local.
+  Future<void> _aplicarPinDesdeFamilia(
+    Map<String, dynamic> data,
+    DocumentReference<Map<String, dynamic>> famRef,
+  ) async {
+    final pinPlano = data['pin_padre'] as String?;
+    var hash = data['pin_hash'] as String? ?? '';
+    var sal = data['pin_salt'] as String? ?? '';
+
+    if (pinPlano != null && pinPlano.isNotEmpty && !PinHashService.verificar(pinPlano, sal, hash)) {
+      final campos = _generarCamposPin(pinPlano);
+      hash = campos['pin_hash']!;
+      sal = campos['pin_salt']!;
+      try {
+        await famRef.update(campos);
+      } catch (e) {
+        debugPrint('[AuthProvider] No se pudo actualizar el hash del PIN en la nube: $e');
+      }
+    }
+
+    if (hash.isNotEmpty && sal.isNotEmpty) {
+      await _guardarPinCamposLocal({'pin_hash': hash, 'pin_salt': sal});
+    }
+  }
   String get emailPadre => _cajaConfig?.get('email_padre', defaultValue: '') ?? '';
   bool get estaAprobado => _cajaConfig?.get('aprobado', defaultValue: true) ?? true;
 
@@ -102,17 +160,19 @@ class AuthProvider extends ChangeNotifier {
       });
 
       // 3. Guardar en Firestore la config de la familia
+      // 'pin_padre' se mantiene solo para versiones antiguas de la app; se quitará después.
+      final campos = _generarCamposPin(pin);
       await _db.collection('familias').doc(randCode).set({
         'pin_padre': pin,
+        ...campos,
         'email_padre': email,
         'fecha_creacion': FieldValue.serverTimestamp(),
         'aprobado': true, // Nuevos usuarios se auto-aprueban por defecto
         'padres': [_usuarioActual!.uid],
       });
 
-      // 4. Guardar localmente para acceso rápido offline
-      await _secureStorage.savePin(pin);
-      _cachedPin = pin;
+      // 4. Guardar localmente (solo hash) para acceso rápido offline
+      await _guardarPinCamposLocal(campos);
       await _cajaConfig!.put('email_padre', email);
       await _cajaConfig!.put('setup_completo', true);
       await _cajaConfig!.put('aprobado', true);
@@ -142,8 +202,7 @@ class AuthProvider extends ChangeNotifier {
     final email = emailPadre.isNotEmpty ? emailPadre : (_usuarioActual?.email ?? '');
     if (email.isEmpty) {
       // Modo local/offline sin correo registrado
-      await _secureStorage.savePin(nuevoPin);
-      _cachedPin = nuevoPin;
+      await _guardarPinCamposLocal(_generarCamposPin(nuevoPin));
       notifyListeners();
       return true;
     }
@@ -157,13 +216,14 @@ class AuthProvider extends ChangeNotifier {
         _usuarioActual = authResult.user;
       }
 
-      await _secureStorage.savePin(nuevoPin);
-      _cachedPin = nuevoPin;
+      final campos = _generarCamposPin(nuevoPin);
+      await _guardarPinCamposLocal(campos);
 
       final famId = familiaId;
       if (famId.isNotEmpty) {
         await _db.collection('familias').doc(famId).update({
-          'pin_padre': nuevoPin,
+          'pin_padre': nuevoPin, // transitorio, para versiones antiguas de la app
+          ...campos,
         });
       }
 
@@ -258,7 +318,8 @@ class AuthProvider extends ChangeNotifier {
           'fecha_registro': FieldValue.serverTimestamp(),
         });
         await _db.collection('familias').doc(famId).set({
-          'pin_padre': '0000', // PIN provisional
+          'pin_padre': '0000', // PIN provisional (transitorio)
+          ..._generarCamposPin('0000'),
           'email_padre': _usuarioActual!.email ?? '',
           'fecha_creacion': FieldValue.serverTimestamp(),
           'aprobado': true,
@@ -290,8 +351,7 @@ class AuthProvider extends ChangeNotifier {
 
         bool aprobadoFinal = estaAprobadoGeneral && (!esPendiente) && enPadres;
 
-        await _secureStorage.savePin(data['pin_padre']);
-        _cachedPin = data['pin_padre'];
+        await _aplicarPinDesdeFamilia(data, _db.collection('familias').doc(famId));
         await _cajaConfig!.put('email_padre', data['email_padre']);
         await _cajaConfig!.put('setup_completo', true);
         await _cajaConfig!.put('aprobado', aprobadoFinal);
@@ -323,8 +383,7 @@ class AuthProvider extends ChangeNotifier {
 
     // 4. Sincronizar localmente en estado NO aprobado por defecto
     final data = famDoc.data()!;
-    await _secureStorage.savePin(data['pin_padre']);
-    _cachedPin = data['pin_padre'];
+    await _aplicarPinDesdeFamilia(data, _db.collection('familias').doc(codigoFamilia));
     await _cajaConfig!.put('email_padre', data['email_padre']);
     await _cajaConfig!.put('setup_completo', true);
     await _cajaConfig!.put('aprobado', false);
@@ -403,7 +462,8 @@ class AuthProvider extends ChangeNotifier {
     if (_cajaConfig != null) {
       await _cajaConfig!.clear(); // Limpiamos setup_completo local
       await _secureStorage.clearAll();
-      _cachedPin = '';
+      _pinHash = '';
+      _pinSal = '';
     }
     notifyListeners();
   }
