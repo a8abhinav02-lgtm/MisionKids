@@ -25,6 +25,9 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          # Versión fijada igual a la que pasa flutter analyze y flutter test en local.
+          # Evita que un Flutter nuevo introduzca avisos que rompan el CI.
+          flutter-version: '3.47.4'
           cache: true
 
       - name: Install dependencies
