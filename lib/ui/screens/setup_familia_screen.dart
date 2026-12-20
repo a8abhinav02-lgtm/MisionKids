@@ -197,7 +197,7 @@ class _SetupFamiliaScreenState extends State<SetupFamiliaScreen> {
                 } catch (e) {
                   if (!mounted) return;
                   setState(() => _isCargando = false);
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error al entrar: ${e.toString()}"), backgroundColor: Colors.red));
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("No pudimos entrar. ${ErrorHandler.mensajeDe(e)}"), backgroundColor: Colors.red));
                 }
               },
               child: const Text("SINCRONIZAR Y ENTRAR ☁️", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
@@ -429,7 +429,7 @@ class _SetupFamiliaScreenState extends State<SetupFamiliaScreen> {
                     } catch (e) {
                       if (!mounted) return;
                       setState(() => _isCargando = false);
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: ${e.toString()}"), backgroundColor: Colors.red));
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.mensajeDe(e)), backgroundColor: Colors.red));
                     }
                   },
                   child: const Text("CREAR CUENTA 🚀", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
@@ -504,7 +504,7 @@ class _SetupFamiliaScreenState extends State<SetupFamiliaScreen> {
                     } catch (e) {
                       if (!mounted) return;
                       setState(() => _isCargando = false);
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error inesperado: ${e.toString()}"), backgroundColor: Colors.red));
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.mensajeDe(e)), backgroundColor: Colors.red));
                     }
                   },
                   child: const Text("UNIRSE A FAMILIA 👥", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),

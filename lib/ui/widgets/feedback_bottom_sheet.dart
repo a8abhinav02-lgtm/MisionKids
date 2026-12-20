@@ -5,6 +5,7 @@ import 'package:animate_do/animate_do.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/perfiles_provider.dart';
 import '../../services/feedback_service.dart';
+import '../../services/error_handler.dart';
 
 class FeedbackBottomSheet extends StatefulWidget {
   const FeedbackBottomSheet({super.key});
@@ -152,7 +153,7 @@ class _FeedbackBottomSheetState extends State<FeedbackBottomSheet> {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _errorMessage = 'Ocurrió un error al enviar el feedback: $e';
+        _errorMessage = 'No pudimos enviar tu opinión. ${ErrorHandler.mensajeDe(e)}';
       });
     }
   }

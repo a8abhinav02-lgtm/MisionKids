@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:animate_do/animate_do.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../services/error_handler.dart';
 
 class EsperandoAprobacionScreen extends StatefulWidget {
   const EsperandoAprobacionScreen({super.key});
@@ -38,7 +39,7 @@ class _EsperandoAprobacionScreenState extends State<EsperandoAprobacionScreen> {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text("Error al verificar: ${e.toString()}"),
+          content: Text("No pudimos verificar tu acceso. ${ErrorHandler.mensajeDe(e)}"),
           backgroundColor: Colors.red,
         ),
       );
