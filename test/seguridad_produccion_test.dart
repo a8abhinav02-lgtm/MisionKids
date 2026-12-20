@@ -35,7 +35,8 @@ void main() {
       );
 
       expect(exito, isTrue);
-      expect(authProvider.pinPadre, '4321');
+      expect(authProvider.verificarPin('4321'), isTrue);
+      expect(authProvider.verificarPin('0000'), isFalse);
     });
 
     test('enviarCorreoRestablecimientoPassword maneja caso sin email sin lanzar excepciones', () async {
