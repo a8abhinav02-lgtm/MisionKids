@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
+import '../services/icono_tarea.dart';
 
 part 'tarea_model.g.dart';
 
@@ -90,8 +91,7 @@ class Tarea extends HiveObject {
     );
   }
 
-  // ignore: non_const_argument_for_const_parameter
-  IconData get icono => IconData(iconoCodePoint, fontFamily: 'MaterialIcons');
+  IconData get icono => iconoTareaDesdeCodigo(iconoCodePoint);
 
   // Helpers para saber el estado fácil
   bool get estaEnRevision => estado == 'revision';
