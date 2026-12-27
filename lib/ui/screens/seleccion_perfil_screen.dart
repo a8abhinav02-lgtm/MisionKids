@@ -281,13 +281,33 @@ class SeleccionPerfilScreen extends StatelessWidget {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancelar")),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo, foregroundColor: Colors.white),
-            onPressed: () {
-              if (authProv.verificarPin(pinController.text)) {
+            onPressed: () async {
+              final restante = authProv.tiempoRestanteBloqueoPin;
+              if (restante > Duration.zero) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text("Demasiados intentos. Espera ${restante.inSeconds + 1} segundos."),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+                return;
+              }
+
+              final correcto = await authProv.intentarPin(pinController.text);
+              if (!ctx.mounted) return;
+
+              if (correcto) {
                 Navigator.pop(ctx);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen()));
               } else {
+                final bloqueado = authProv.tiempoRestanteBloqueoPin > Duration.zero;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("PIN Incorrecto ⛔"), backgroundColor: Colors.red),
+                  SnackBar(
+                    content: Text(bloqueado
+                        ? "Demasiados intentos. Espera un minuto antes de volver a intentarlo."
+                        : "PIN Incorrecto ⛔"),
+                    backgroundColor: Colors.red,
+                  ),
                 );
               }
             },

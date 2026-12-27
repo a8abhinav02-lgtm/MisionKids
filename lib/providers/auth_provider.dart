@@ -83,6 +83,39 @@ class AuthProvider extends ChangeNotifier {
   /// Compara el intento del usuario contra el hash guardado.
   bool verificarPin(String intento) => PinHashService.verificar(intento, _pinSal, _pinHash);
 
+  // Límite de intentos del PIN: tras varios fallos seguidos se bloquea un rato.
+  static const int _maxIntentosPin = 5;
+  static const Duration _tiempoBloqueoPin = Duration(seconds: 60);
+
+  /// Tiempo que falta para poder volver a intentar el PIN (cero si no hay bloqueo).
+  Duration get tiempoRestanteBloqueoPin {
+    final hasta = _cajaConfig?.get('pin_bloqueado_hasta', defaultValue: 0) as int? ?? 0;
+    final restante = DateTime.fromMillisecondsSinceEpoch(hasta).difference(DateTime.now());
+    return restante.isNegative ? Duration.zero : restante;
+  }
+
+  /// Verifica el PIN respetando el límite de intentos.
+  /// Devuelve false si el PIN es incorrecto o si la app está bloqueada.
+  Future<bool> intentarPin(String intento) async {
+    if (tiempoRestanteBloqueoPin > Duration.zero) return false;
+
+    if (verificarPin(intento)) {
+      await _cajaConfig?.put('pin_intentos_fallidos', 0);
+      await _cajaConfig?.put('pin_bloqueado_hasta', 0);
+      return true;
+    }
+
+    final fallidos = (_cajaConfig?.get('pin_intentos_fallidos', defaultValue: 0) as int? ?? 0) + 1;
+    if (fallidos >= _maxIntentosPin) {
+      final hasta = DateTime.now().add(_tiempoBloqueoPin).millisecondsSinceEpoch;
+      await _cajaConfig?.put('pin_bloqueado_hasta', hasta);
+      await _cajaConfig?.put('pin_intentos_fallidos', 0);
+    } else {
+      await _cajaConfig?.put('pin_intentos_fallidos', fallidos);
+    }
+    return false;
+  }
+
   /// Genera hash y sal para un PIN. No guarda nada.
   Map<String, String> _generarCamposPin(String pin) {
     final sal = PinHashService.generarSal();
