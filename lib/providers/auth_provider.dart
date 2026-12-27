@@ -134,25 +134,32 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Obtiene el PIN de la familia y lo guarda localmente solo como hash.
-  /// Si el documento aún tiene 'pin_padre' (lo escribió una versión anterior),
-  /// ese valor manda y el hash se actualiza en la nube. Si el usuario no tiene
-  /// permiso para escribir, el error se ignora y solo se guarda el hash local.
+  /// Si el documento todavía tiene 'pin_padre' (familias antiguas que nunca se
+  /// actualizaron), se convierte a hash en la nube y se borra el texto plano.
+  /// Si el usuario no tiene permiso para escribir, el error se ignora y solo
+  /// se guarda el hash local.
   Future<void> _aplicarPinDesdeFamilia(
     Map<String, dynamic> data,
     DocumentReference<Map<String, dynamic>> famRef,
   ) async {
-    final pinPlano = data['pin_padre'] as String?;
+    final pinAntiguo = data['pin_padre'] as String?;
     var hash = data['pin_hash'] as String? ?? '';
     var sal = data['pin_salt'] as String? ?? '';
 
-    if (pinPlano != null && pinPlano.isNotEmpty && !PinHashService.verificar(pinPlano, sal, hash)) {
-      final campos = _generarCamposPin(pinPlano);
-      hash = campos['pin_hash']!;
-      sal = campos['pin_salt']!;
+    if (pinAntiguo != null) {
+      if (pinAntiguo.isNotEmpty && !PinHashService.verificar(pinAntiguo, sal, hash)) {
+        final campos = _generarCamposPin(pinAntiguo);
+        hash = campos['pin_hash']!;
+        sal = campos['pin_salt']!;
+      }
       try {
-        await famRef.update(campos);
+        await famRef.update({
+          'pin_hash': hash,
+          'pin_salt': sal,
+          'pin_padre': FieldValue.delete(),
+        });
       } catch (e) {
-        debugPrint('[AuthProvider] No se pudo actualizar el hash del PIN en la nube: $e');
+        debugPrint('[AuthProvider] No se pudo migrar el PIN en la nube: $e');
       }
     }
 
@@ -193,11 +200,9 @@ class AuthProvider extends ChangeNotifier {
         'fecha_registro': FieldValue.serverTimestamp(),
       });
 
-      // 3. Guardar en Firestore la config de la familia
-      // 'pin_padre' se mantiene solo para versiones antiguas de la app; se quitará después.
+      // 3. Guardar en Firestore la config de la familia (solo hash del PIN)
       final campos = _generarCamposPin(pin);
       await _db.collection('familias').doc(randCode).set({
-        'pin_padre': pin,
         ...campos,
         'email_padre': email,
         'fecha_creacion': FieldValue.serverTimestamp(),
@@ -256,8 +261,8 @@ class AuthProvider extends ChangeNotifier {
       final famId = familiaId;
       if (famId.isNotEmpty) {
         await _db.collection('familias').doc(famId).update({
-          'pin_padre': nuevoPin, // transitorio, para versiones antiguas de la app
           ...campos,
+          'pin_padre': FieldValue.delete(),
         });
       }
 
@@ -352,8 +357,7 @@ class AuthProvider extends ChangeNotifier {
           'fecha_registro': FieldValue.serverTimestamp(),
         });
         await _db.collection('familias').doc(famId).set({
-          'pin_padre': '0000', // PIN provisional (transitorio)
-          ..._generarCamposPin('0000'),
+          ..._generarCamposPin('0000'), // PIN provisional
           'email_padre': _usuarioActual!.email ?? '',
           'fecha_creacion': FieldValue.serverTimestamp(),
           'aprobado': true,
